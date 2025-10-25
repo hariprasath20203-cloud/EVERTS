@@ -3,14 +3,16 @@ import clientPromise from '@/lib/mongodbClient'
 
 export async function POST(request: NextRequest) {
   try {
+    console.log('🔐 Auth API called')
     const { name, email, password, action } = await request.json()
+    console.log('Request data:', { action, email })
 
     const client = await clientPromise
     const db = client.db("EVENTS")
 
     if (action === 'register') {
-      // Check if user already exists
-      const existingUser = await db.collection('AUTH').findOne({ email })
+      // Check if user already exists - try different collections
+      const existingUser = await db.collection('users').findOne({ email })
       if (existingUser) {
         return NextResponse.json(
           { error: 'User already exists with this email' },
@@ -18,8 +20,8 @@ export async function POST(request: NextRequest) {
         )
       }
 
-      // Create user with plain password (no hashing)
-      const result = await db.collection('AUTH').insertOne({
+      // Create user with plain password
+      const result = await db.collection('users').insertOne({
         name,
         email,
         password, // Store plain password
@@ -37,19 +39,37 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'login') {
-      // Find user by email and check plain password
-      const user = await db.collection('AUTH').findOne({ 
-        email: email,
-        password: password // Check plain password directly
-      })
+      console.log('🔍 Searching for user:', email)
+      
+      // Try different collections - users, AUTH, or EVENTS
+      let user = await db.collection('users').findOne({ email })
+      if (!user) {
+        user = await db.collection('AUTH').findOne({ email })
+      }
+      if (!user) {
+        user = await db.collection('EVENTS').findOne({ email })
+      }
+      
+      console.log('User found:', user)
       
       if (!user) {
+        console.log('❌ User not found')
         return NextResponse.json(
           { error: 'Invalid email or password' },
           { status: 400 }
         )
       }
 
+      // Check password (plain text comparison)
+      if (user.password !== password) {
+        console.log('❌ Password mismatch')
+        return NextResponse.json(
+          { error: 'Invalid email or password' },
+          { status: 400 }
+        )
+      }
+
+      console.log('✅ Login successful')
       // Return user data without password
       const { password: _, ...userWithoutPassword } = user
       return NextResponse.json(
@@ -67,9 +87,9 @@ export async function POST(request: NextRequest) {
     )
 
   } catch (error) {
-    console.error('Auth error:', error)
+    console.error('❌ Auth error:', error)
     return NextResponse.json(
-      { error: 'Internal server error' },
+      { error: 'Internal server error: ' + (error as Error).message },
       { status: 500 }
     )
   }
